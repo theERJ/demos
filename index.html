@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Simple Paint</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .toolbar button, .toolbar input {
+      padding: 6px 8px;
+      font-size: 14px;
+    }
+
+    #canvasContainer {
+      border: 1px solid #ccc;
+      touch-action: none; /* prevent scrolling while drawing on touch devices */
+    }
+
+    canvas {
+      display: block;
+      background: white;
+      width: 800px;
+      height: 500px;
+    }
+
+    @media (max-width: 900px) {
+      canvas { width: 95vw; height: 60vh; }
+    }
+  </style>
+</head>
+<body>
+  <h2>Simple Paint</h2>
+
+  <div class="toolbar">
+    <label>Color: <input type="color" id="colorPicker" value="#000000"></label>
+    <label>Brush: <input type="range" id="sizePicker" min="1" max="50" value="5"></label>
+    <button id="eraserBtn">Eraser</button>
+    <button id="clearBtn">Clear</button>
+    <button id="saveBtn">Save PNG</button>
+    <span id="status" style="margin-left:8px;color:#333;"></span>
+  </div>
+
+  <div id="canvasContainer">
+    <canvas id="paintCanvas" width="800" height="500"></canvas>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('paintCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // Resize canvas internal resolution to match CSS size for sharpness
+    function resizeCanvasToDisplaySize() {
+      const rect = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      const w = Math.round(rect.width * ratio);
+      const h = Math.round(rect.height * ratio);
+      if (canvas.width !== w || canvas.height !== h) {
+        // copy current image
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        canvas.width = w;
+        canvas.height = h;
+        ctx.putImageData(img, 0, 0);
+        ctx.scale(ratio, ratio);
+      }
+    }
+
+    // Initial setup: white background
+    function initCanvasBg() {
+      ctx.save();
+      ctx.setTransform(1,0,0,1,0,0); // reset transform
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+
+    // Try to set size and background
+    resizeCanvasToDisplaySize();
+    initCanvasBg();
+
+    // Tools and state
+    const colorPicker = document.getElementById('colorPicker');
+    const sizePicker = document.getElementById('sizePicker');
+    const eraserBtn = document.getElementById('eraserBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const status = document.getElementById('status');
+
+    let drawing = false;
+    let lastX = 0;
+    let lastY = 0;
+    let tool = 'brush'; // or 'eraser'
+
+    function setStatus(text) {
+      status.textContent = text;
+      setTimeout(() => { if (status.textContent === text) status.textContent = ''; }, 1200);
+    }
+
+    function getPointerPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      let clientX, clientY;
+      if (e.touches && e.touches.length) {
+        clientX = e.touches[0].clientX; clientY = e.touches[0].clientY;
+      } else {
+        clientX = e.clientX; clientY = e.clientY;
+      }
+      // map to canvas CSS pixels (not device pixels)
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      };
+    }
+
+    function startDraw(e) {
+      e.preventDefault();
+      const pos = getPointerPos(e);
+      drawing = true;
+      lastX = pos.x;
+      lastY = pos.y;
+      drawLine(lastX, lastY, lastX + 0.01, lastY + 0.01); // draw a dot
+    }
+
+    function stopDraw(e) {
+      if (!drawing) return;
+      drawing = false;
+      ctx.beginPath(); // reset path
+    }
+
+    function drawLine(x1, y1, x2, y2) {
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = sizePicker.value;
+      if (tool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out'; // erase
+        ctx.strokeStyle = 'rgba(0,0,0,1)';
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.strokeStyle = colorPicker.value;
+      }
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.closePath();
+    }
+
+    function moveDraw(e) {
+      if (!drawing) return;
+      e.preventDefault();
+      const pos = getPointerPos(e);
+      drawLine(lastX, lastY, pos.x, pos.y);
+      lastX = pos.x;
+      lastY = pos.y;
+    }
+
+    // Mouse events
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', moveDraw);
+    window.addEventListener('mouseup', stopDraw);
+
+    // Touch events
+    canvas.addEventListener('touchstart', startDraw, {passive:false});
+    canvas.addEventListener('touchmove', moveDraw, {passive:false});
+    window.addEventListener('touchend', stopDraw);
+
+    // Tool buttons
+    eraserBtn.addEventListener('click', () => {
+      if (tool === 'eraser') {
+        tool = 'brush';
+        eraserBtn.textContent = 'Eraser';
+        setStatus('Brush');
+      } else {
+        tool = 'eraser';
+        eraserBtn.textContent = 'Brush';
+        setStatus('Eraser');
+      }
+    });
+
+    clearBtn.addEventListener('click', () => {
+      // clear visible canvas area
+      ctx.save();
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      initCanvasBg();
+      ctx.restore();
+      setStatus('Cleared');
+    });
+
+    saveBtn.addEventListener('click', () => {
+      // create a temporary canvas at CSS size to export correct resolution
+      const rect = canvas.getBoundingClientRect();
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = rect.width;
+      exportCanvas.height = rect.height;
+      const ectx = exportCanvas.getContext('2d');
+
+      // draw the current canvas scaled to CSS pixels
+      ectx.fillStyle = 'white';
+      ectx.fillRect(0,0,exportCanvas.width, exportCanvas.height);
+      ectx.drawImage(canvas, 0, 0, exportCanvas.width, exportCanvas.height);
+
+      const dataURL = exportCanvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataURL;
+      a.download = 'drawing.png';
+      a.click();
+      setStatus('Saved PNG');
+    });
+
+    // Update canvas size when window changes
+    let resizeTimeout;
+    window.addEventListener('resize', () => {
+      // debounce resize
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        // Save current image
+        const saved = document.createElement('canvas');
+        const rect = canvas.getBoundingClientRect();
+        saved.width = rect.width;
+        saved.height = rect.height;
+        saved.getContext('2d').drawImage(canvas, 0, 0, saved.width, saved.height);
+
+        // resize main canvas
+        resizeCanvasToDisplaySize();
+        initCanvasBg();
+
+        // draw back saved image into new canvas (scaled)
+        ctx.drawImage(saved, 0, 0, saved.width, saved.height, 0, 0, canvas.width / (window.devicePixelRatio||1), canvas.height / (window.devicePixelRatio||1));
+      }, 150);
+    });
+
+    // Optional: keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'e') { tool = 'eraser'; eraserBtn.textContent = 'Brush'; setStatus('Eraser'); }
+      if (e.key === 'b') { tool = 'brush'; eraserBtn.textContent = 'Eraser'; setStatus('Brush'); }
+      if (e.key === 'c') { clearBtn.click(); }
+      if (e.key === '[') { sizePicker.value = Math.max(1, Number(sizePicker.value) - 1); }
+      if (e.key === ']') { sizePicker.value = Math.min(50, Number(sizePicker.value) + 1); }
+    });
+
+    // Show current tool and size on load
+    setStatus('Ready');
+  </script>
+</body>
+</html>
